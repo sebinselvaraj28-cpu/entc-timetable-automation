@@ -1,5 +1,6 @@
 """FastAPI application entrypoint with CORS, startup DB/seed check, and v1 routers."""
 import os
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -18,11 +19,17 @@ os.makedirs(settings.EXPORT_DIR, exist_ok=True)
 
 
 def _get_cors_origins() -> list[str]:
-    origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    origins = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "https://entc-timetable-automation.vercel.app",
+    ]
     frontend_url = os.getenv("FRONTEND_URL", "")
     if frontend_url:
         for raw_origin in frontend_url.split(","):
-            cleaned = raw_origin.strip().rstrip("/")
+            val = raw_origin.strip().strip("\"'")
+            md_match = re.search(r"\[[^\]]*\]\((https?://[^)\s]+)\)", val)
+            cleaned = (md_match.group(1) if md_match else val).rstrip("/")
             if cleaned and cleaned not in origins:
                 origins.append(cleaned)
     return origins
@@ -43,6 +50,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_get_cors_origins(),
+    allow_origin_regex=r"https://entc-timetable-automation.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
