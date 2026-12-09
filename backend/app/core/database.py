@@ -7,9 +7,19 @@ from app.core.config import settings
 
 
 def _resolve_database_url() -> str:
-    raw_url = os.getenv("DATABASE_URL") or settings.DATABASE_URL or "sqlite:///./timetable.db"
+    raw_url = (
+        os.getenv("DATABASE_URL")
+        or settings.DATABASE_URL
+        or "sqlite:///./timetable.db"
+    ).strip()
+
     if raw_url.startswith("postgres://"):
-        raw_url = raw_url.replace("postgres://", "postgresql://", 1)
+        raw_url = raw_url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif raw_url.startswith("postgresql://"):
+        raw_url = raw_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    elif raw_url.startswith("postgresql+psycopg://"):
+        raw_url = raw_url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+
     return raw_url
 
 
@@ -32,7 +42,12 @@ if DATABASE_URL.startswith("sqlite"):
         cursor.close()
 
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+    expire_on_commit=False,
+)
 
 
 class Base(DeclarativeBase):
