@@ -1,5 +1,18 @@
-const RAW_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
-export const API_BASE = RAW_BASE.endsWith("/api/v1") ? RAW_BASE : `${RAW_BASE}/api/v1`;
+function normalizeApiBase(raw: string | undefined): string {
+  const fallback = "http://localhost:8000";
+  const value = (raw || fallback).trim().replace(/^["']|["']$/g, "");
+  const markdownMatch = value.match(/\[[^\]]*\]\((https?:\/\/[^)\s]+)\)/);
+  const cleanHost = (markdownMatch ? markdownMatch[1] : value).replace(/\/+$/, "");
+  return cleanHost.endsWith("/api/v1") ? cleanHost : `${cleanHost}/api/v1`;
+}
+
+export const API_BASE = normalizeApiBase(process.env.NEXT_PUBLIC_API_URL);
+
+function buildUrl(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  const cleanPath = normalizedPath.replace(/^\/api\/v1(?=\/|$)/, "");
+  return `${API_BASE}${cleanPath}`;
+}
 
 const TOKEN_KEY = "entc_v2_access_token";
 
@@ -40,7 +53,7 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
     headers.set("Content-Type", "application/json");
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(buildUrl(path), {
     ...options,
     headers,
   });
@@ -53,6 +66,10 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
       detail = payload?.detail ?? payload;
       if (typeof payload?.detail === "string") {
         message = payload.detail;
+      } else if (Array.isArray(payload?.detail)) {
+        message = payload.detail
+          .map((item: { msg?: string }) => item.msg || JSON.stringify(item))
+          .join("; ");
       } else if (payload?.detail?.message) {
         message = payload.detail.message;
       }
@@ -65,12 +82,16 @@ export async function apiRequest<T>(path: string, options: RequestInit = {}): Pr
   if (response.status === 204) {
     return undefined as T;
   }
-  return (await response.json()) as T;
+  const text = await response.text();
+  if (!text) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
 }
 
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {
   const token = getAccessToken();
-  const response = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(buildUrl(path), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
 

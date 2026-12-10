@@ -12,7 +12,11 @@ from app.core.config import settings
 def resolve_database_url(raw_url: str | None = None) -> str:
     url = (raw_url or os.getenv("DATABASE_URL") or settings.DATABASE_URL).strip()
     if url.startswith("postgres://"):
-        url = url.replace("postgres://", "postgresql://", 1)
+        url = url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql://"):
+        url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
+    elif url.startswith("postgresql+psycopg://"):
+        url = url.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
     return url
 
 

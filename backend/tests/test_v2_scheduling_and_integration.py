@@ -63,7 +63,8 @@ def init_integ_db():
 
 
 def test_postgresql_url_normalization_and_ddl_compilation():
-    assert resolve_database_url("postgres://u:p@ep-cool.neon.tech/db") == "postgresql://u:p@ep-cool.neon.tech/db"
+    assert resolve_database_url("postgres://u:p@ep-cool.neon.tech/db") == "postgresql+psycopg2://u:p@ep-cool.neon.tech/db"
+    assert resolve_database_url("postgresql://u:p@ep-cool.neon.tech/db") == "postgresql+psycopg2://u:p@ep-cool.neon.tech/db"
     pg_dialect = postgresql.dialect()
     for table in Base.metadata.sorted_tables:
         ddl = str(schema.CreateTable(table).compile(dialect=pg_dialect))

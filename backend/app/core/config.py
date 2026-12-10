@@ -1,6 +1,7 @@
 """Application settings with strict secret validation and isolated V2 defaults."""
 from __future__ import annotations
 
+import re
 import secrets
 from pathlib import Path
 from pydantic import field_validator
@@ -50,9 +51,15 @@ class Settings(BaseSettings):
 
     @property
     def cors_origins(self) -> list[str]:
-        origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
+        origins = [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "https://entc-timetable-automation.vercel.app",
+        ]
         for raw in (self.FRONTEND_URL or "").split(","):
-            cleaned = raw.strip().rstrip("/")
+            val = raw.strip().strip("\"'")
+            md_match = re.search(r"\[[^\]]*\]\((https?://[^)\s]+)\)", val)
+            cleaned = (md_match.group(1) if md_match else val).rstrip("/")
             if cleaned and cleaned not in origins:
                 origins.append(cleaned)
         return origins
