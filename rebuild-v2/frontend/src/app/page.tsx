@@ -77,17 +77,28 @@ export default function TimetablePage() {
   }, [selectedDivisionId, selectedFacultyId, selectedVersionId]);
 
   const loadVersionData = useCallback(async (vid: number) => {
-    const [sess, val, clsHm, labHm] = await Promise.all([
+    const [sess, val] = await Promise.all([
       apiRequest<ScheduledSessionItem[]>(`/timetable/versions/${vid}/sessions`),
       apiRequest<ValidationData>(`/timetable/versions/${vid}/validate`),
-      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${vid}/heatmaps/classrooms`),
-      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${vid}/heatmaps/labs`),
     ]);
     setSessions(sess);
     setValidation(val);
-    setClassroomHeatmap(clsHm);
-    setLabHeatmap(labHm);
+    setClassroomHeatmap([]);
+    setLabHeatmap([]);
   }, []);
+
+  useEffect(() => {
+    if (selectedVersionId === null) return;
+    if (viewMode === "classroom" && classroomHeatmap.length === 0) {
+      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${selectedVersionId}/heatmaps/classrooms`)
+        .then(setClassroomHeatmap)
+        .catch((err) => setToast(err instanceof Error ? err.message : "Failed to load classroom heatmap"));
+    } else if (viewMode === "lab" && labHeatmap.length === 0) {
+      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${selectedVersionId}/heatmaps/labs`)
+        .then(setLabHeatmap)
+        .catch((err) => setToast(err instanceof Error ? err.message : "Failed to load lab heatmap"));
+    }
+  }, [viewMode, selectedVersionId, classroomHeatmap.length, labHeatmap.length]);
 
   useEffect(() => {
     setLoading(true);
