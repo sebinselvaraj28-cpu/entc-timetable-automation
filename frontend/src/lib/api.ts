@@ -1,70 +1,90 @@
-const RAW_API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
-const API_BASE = RAW_API_URL.endsWith("/api/v1") ? RAW_API_URL : `${RAW_API_URL}/api/v1`;
+const RAW_BASE = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+export const API_BASE = RAW_BASE.endsWith("/api/v1") ? RAW_BASE : `${RAW_BASE}/api/v1`;
 
-export function getStoredToken(): string | null {
+const TOKEN_KEY = "entc_v2_access_token";
+
+export function getAccessToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("entc_tt_token");
+  return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
 }
 
-export function setStoredToken(token: string | null): void {
+export function setAccessToken(token: string | null): void {
   if (typeof window === "undefined") return;
   if (token) {
-    localStorage.setItem("entc_tt_token", token);
+    sessionStorage.setItem(TOKEN_KEY, token);
   } else {
-    localStorage.removeItem("entc_tt_token");
+    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
   }
 }
 
-export async function apiFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
+export class ApiError extends Error {
+  status: number;
+  detail: unknown;
+
+  constructor(message: string, status: number, detail?: unknown) {
+    super(message);
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export async function apiRequest<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getAccessToken();
   const headers = new Headers(options.headers || {});
+
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
-  if (!(options.body instanceof FormData) && !headers.has("Content-Type") && options.body) {
+  if (options.body && !(options.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers,
   });
 
-  if (!res.ok) {
-    let message = `Request failed (${res.status})`;
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    let detail: unknown = null;
     try {
-      const errJson = await res.json();
-      if (typeof errJson.detail === "string") {
-        message = errJson.detail;
-      } else if (errJson.detail?.conflicts) {
-        message = `${errJson.detail.message}: ${errJson.detail.conflicts.join("; ")}`;
-      } else {
-        message = JSON.stringify(errJson.detail || errJson);
+      const payload = await response.json();
+      detail = payload?.detail ?? payload;
+      if (typeof payload?.detail === "string") {
+        message = payload.detail;
+      } else if (payload?.detail?.message) {
+        message = payload.detail.message;
       }
     } catch {
-      // ignore non-json error bodies
+      // Ignore non-JSON error bodies
     }
-    throw new Error(message);
+    throw new ApiError(message, response.status, detail);
   }
 
-  return (await res.json()) as T;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return (await response.json()) as T;
 }
 
-export async function downloadBinary(path: string, filename: string): Promise<void> {
-  const token = getStoredToken();
-  const res = await fetch(`${API_BASE}${path}`, {
+export async function downloadFile(path: string, fallbackName: string): Promise<void> {
+  const token = getAccessToken();
+  const response = await fetch(`${API_BASE}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  if (!res.ok) {
-    throw new Error(`Export download failed (${res.status})`);
+
+  if (!response.ok) {
+    throw new ApiError(`Download failed (${response.status})`, response.status);
   }
-  const blob = await res.blob();
+
+  const blob = await response.blob();
   const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
   URL.revokeObjectURL(url);
 }

@@ -1,71 +1,40 @@
+# Local archived V1 snapshot (kept locally only)
+v1_old_hosted/
+
 # OS artifacts
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
 Desktop.ini
-$RECYCLE.BIN/
-
-# Temporary files
-*.tmp
-*.temp
-*.bak
-*.swp
-*.swo
-*~
-*.log
-~$*
 
 # Node.js / Frontend
 node_modules/
+.next/
+out/
+*.tsbuildinfo
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
 
-# Python virtual environments & cache
+# Python / Backend
 venv/
 .venv/
-env/
-ENV/
 __pycache__/
 *.py[cod]
-*$py.class
 .pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Build outputs
-dist/
-build/
-out/
-.next/
-.nuxt/
 *.egg-info/
-.eggs/
-coverage/
-htmlcov/
 
-# Environment variables
+# Environment & Secrets
 .env
 .env.local
 .env*.local
-.env.*.local
 
-# Database & runtime artifacts
+# Databases & Runtime Artifacts
 *.db
 *.db-shm
 *.db-wal
-backend/backups/
 backend/uploads/*
+backend/exports/*
 exports/*
 
-# Ensure project directories and reference data are tracked
+# Keep placeholders & reference data
 !.gitkeep
-!backend/uploads/.gitkeep
-!exports/.gitkeep
 !reference-data/
 !reference-data/**

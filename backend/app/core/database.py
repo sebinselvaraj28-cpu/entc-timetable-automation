@@ -1,3 +1,6 @@
+"""SQLAlchemy engine and session management supporting SQLite (local) and PostgreSQL."""
+from __future__ import annotations
+
 import os
 from collections.abc import Generator
 from sqlalchemy import create_engine, event
@@ -6,33 +9,45 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.core.config import settings
 
 
-def _resolve_database_url() -> str:
-    raw_url = os.getenv("DATABASE_URL") or settings.DATABASE_URL or "sqlite:///./timetable.db"
-    if raw_url.startswith("postgres://"):
-        raw_url = raw_url.replace("postgres://", "postgresql://", 1)
-    return raw_url
+def resolve_database_url(raw_url: str | None = None) -> str:
+    url = (raw_url or os.getenv("DATABASE_URL") or settings.DATABASE_URL).strip()
+    if url.startswith("postgres://"):
+        url = url.replace("postgres://", "postgresql://", 1)
+    return url
 
 
-DATABASE_URL = _resolve_database_url()
-connect_args = {"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {}
+DATABASE_URL = resolve_database_url()
+IS_SQLITE = DATABASE_URL.startswith("sqlite")
 
-engine = create_engine(
-    DATABASE_URL,
-    connect_args=connect_args,
-    future=True,
-    pool_pre_ping=True,
-)
+engine_kwargs: dict = {
+    "future": True,
+    "pool_pre_ping": True,
+}
 
-if DATABASE_URL.startswith("sqlite"):
+if IS_SQLITE:
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
+    engine_kwargs["pool_size"] = 5
+    engine_kwargs["max_overflow"] = 10
+    engine_kwargs["pool_recycle"] = 1800
+
+engine = create_engine(DATABASE_URL, **engine_kwargs)
+
+if IS_SQLITE:
     @event.listens_for(engine, "connect")
-    def _set_sqlite_pragma(dbapi_connection, connection_record) -> None:
+    def _set_sqlite_pragmas(dbapi_connection, _connection_record) -> None:
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.close()
 
 
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+SessionLocal = sessionmaker(
+    bind=engine,
+    autoflush=False,
+    autocommit=False,
+    expire_on_commit=False,
+)
 
 
 class Base(DeclarativeBase):

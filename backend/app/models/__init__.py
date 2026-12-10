@@ -1,56 +1,32 @@
-"""Aggregate ORM model exports for metadata registration."""
+"""Aggregate ORM models for Alembic metadata discovery."""
 from app.models.academic import (
+    AcademicLoad,
     AcademicTerm,
+    BatchGroup,
     Division,
     Faculty,
-    FacultyAbsence,
     FacultyCommitment,
-    PracticalGroup,
     Room,
-    SpecialActivity,
+    ScheduleSetting,
     Subject,
-    SubjectRoomPreference,
-    TimeSlot,
 )
-from app.models.loadsheet import (
-    DataCorrection,
-    LoadSheetRow,
-    LoadSheetUpload,
-    TeachingRequirement,
-)
-from app.models.schedule import (
-    ChangeRequest,
-    FacultySubstitution,
-    ScheduleCommandHistory,
-    ScheduleVersion,
-    ScheduledSession,
-    UnscheduledRequirement,
-)
-from app.models.system import AuditLog, SystemSetting, User
+from app.models.schedule import ScheduledSession, ScheduleVersion, UnscheduledLoad
+from app.models.system import AuditLog, RevokedToken, User
 
 __all__ = [
+    "AcademicLoad",
     "AcademicTerm",
+    "AuditLog",
+    "BatchGroup",
     "Division",
     "Faculty",
-    "FacultyAbsence",
     "FacultyCommitment",
-    "FacultySubstitution",
-    "PracticalGroup",
+    "RevokedToken",
     "Room",
-    "SpecialActivity",
-    "Subject",
-    "SubjectRoomPreference",
-    "TimeSlot",
-    "LoadSheetUpload",
-    "LoadSheetRow",
-    "DataCorrection",
-    "TeachingRequirement",
-    "ScheduleCommandHistory",
+    "ScheduleSetting",
     "ScheduleVersion",
     "ScheduledSession",
-    "UnscheduledRequirement",
-    "ChangeRequest",
+    "Subject",
+    "UnscheduledLoad",
     "User",
-    "AuditLog",
-    "SystemSetting",
 ]
