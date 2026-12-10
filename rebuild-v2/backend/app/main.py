@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.export import router as export_router
 from app.api.routes.setup import router as setup_router
 from app.api.routes.timetable import router as timetable_router
 from app.core.config import settings
@@ -56,3 +57,4 @@ def health_check() -> dict[str, str]:
 app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
 app.include_router(setup_router, prefix=settings.API_V1_PREFIX)
 app.include_router(timetable_router, prefix=settings.API_V1_PREFIX)
+app.include_router(export_router, prefix=settings.API_V1_PREFIX)
