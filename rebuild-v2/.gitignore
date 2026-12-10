@@ -8,6 +8,7 @@ node_modules/
 uploads/
 exports/
 __pycache__/
+.pytest_cache/
 *.pyc
 .env
 .env.local

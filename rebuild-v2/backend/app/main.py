@@ -2,17 +2,39 @@
 from __future__ import annotations
 
 import os
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.routes.auth import router as auth_router
+from app.api.routes.setup import router as setup_router
+from app.api.routes.timetable import router as timetable_router
 from app.core.config import settings
+from app.core.database import SessionLocal
+from app.services.seed_service import seed_initial_data
 
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 os.makedirs(settings.EXPORT_DIR, exist_ok=True)
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    db = SessionLocal()
+    try:
+        seed_initial_data(db)
+    except Exception:
+        # Allow app startup even before migrations are applied in CI checks
+        db.rollback()
+    finally:
+        db.close()
+    yield
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     version="2.0.0",
+    lifespan=lifespan,
     docs_url="/docs" if settings.ENVIRONMENT != "production" else None,
     redoc_url="/redoc" if settings.ENVIRONMENT != "production" else None,
 )
@@ -29,3 +51,8 @@ app.add_middleware(
 @app.get("/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok", "version": "2.0.0"}
+
+
+app.include_router(auth_router, prefix=settings.API_V1_PREFIX)
+app.include_router(setup_router, prefix=settings.API_V1_PREFIX)
+app.include_router(timetable_router, prefix=settings.API_V1_PREFIX)
