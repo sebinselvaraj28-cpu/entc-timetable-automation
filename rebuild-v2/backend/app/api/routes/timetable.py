@@ -1,4 +1,4 @@
-"""Timetable routes: versions, generation, blank builder, session CRUD, validation, and heatmaps."""
+"""Timetable routes: versions, generation, blank builder, session CRUD, validation."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -10,7 +10,6 @@ from app.models.schedule import ScheduledSession, ScheduleVersion
 from app.models.system import AuditLog, User
 from app.schemas.timetable import (
     ConflictItemOut,
-    RoomHeatmapItemOut,
     SessionCreateRequest,
     SessionOut,
     SessionUpdateRequest,
@@ -22,7 +21,6 @@ from app.schemas.timetable import (
 )
 from app.services.timetable_service import (
     generate_draft_version,
-    get_version_heatmaps,
     get_version_session_counts,
     get_version_validation,
     restore_archived_version,
@@ -299,27 +297,4 @@ def validate_version(
     )
 
 
-@router.get("/versions/{version_id}/heatmaps/classrooms", response_model=list[RoomHeatmapItemOut])
-def get_classroom_heatmap(
-    version_id: int,
-    _: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[RoomHeatmapItemOut]:
-    version = db.query(ScheduleVersion).filter(ScheduleVersion.id == version_id).first()
-    if not version:
-        raise HTTPException(status_code=404, detail="Version not found")
-    classroom_heatmap, _ = get_version_heatmaps(db, version)
-    return [RoomHeatmapItemOut(**item) for item in classroom_heatmap]
 
-
-@router.get("/versions/{version_id}/heatmaps/labs", response_model=list[RoomHeatmapItemOut])
-def get_lab_heatmap(
-    version_id: int,
-    _: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
-) -> list[RoomHeatmapItemOut]:
-    version = db.query(ScheduleVersion).filter(ScheduleVersion.id == version_id).first()
-    if not version:
-        raise HTTPException(status_code=404, detail="Version not found")
-    _, lab_heatmap = get_version_heatmaps(db, version)
-    return [RoomHeatmapItemOut(**item) for item in lab_heatmap]

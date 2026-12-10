@@ -1,4 +1,4 @@
-"""Measure actual V2 API, CP-SAT solver, validation, heatmap, and Excel export latencies."""
+"""Measure actual V2 API, CP-SAT solver, validation, and Excel export latencies."""
 from __future__ import annotations
 
 import os
@@ -63,8 +63,6 @@ def main() -> None:
         endpoints = [
             f"/api/v1/timetable/versions/{vid}/sessions",
             f"/api/v1/timetable/versions/{vid}/validate",
-            f"/api/v1/timetable/versions/{vid}/heatmaps/classrooms",
-            f"/api/v1/timetable/versions/{vid}/heatmaps/labs",
             f"/api/v1/export/versions/{vid}/classes?mode=class-consolidated",
             f"/api/v1/export/versions/{vid}/labs?mode=lab-consolidated",
             f"/api/v1/export/versions/{vid}/faculty?mode=faculty-consolidated",

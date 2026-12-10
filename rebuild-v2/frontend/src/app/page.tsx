@@ -5,7 +5,6 @@ import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { TimetableGrid } from "@/components/timetable/TimetableGrid";
 import { SessionEditModal } from "@/components/modals/SessionEditModal";
-import { UtilizationHeatmap, type RoomHeatmapItem } from "@/components/heatmaps/UtilizationHeatmap";
 import type {
   BreakBandConfig,
   DivisionSummary,
@@ -42,8 +41,7 @@ export default function TimetablePage() {
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
   const [sessions, setSessions] = useState<ScheduledSessionItem[]>([]);
   const [validation, setValidation] = useState<ValidationData | null>(null);
-  const [classroomHeatmap, setClassroomHeatmap] = useState<RoomHeatmapItem[]>([]);
-  const [labHeatmap, setLabHeatmap] = useState<RoomHeatmapItem[]>([]);
+  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
   const [settings, setSettings] = useState<SettingsData>({
     days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
     periods: [],
@@ -83,22 +81,7 @@ export default function TimetablePage() {
     ]);
     setSessions(sess);
     setValidation(val);
-    setClassroomHeatmap([]);
-    setLabHeatmap([]);
   }, []);
-
-  useEffect(() => {
-    if (selectedVersionId === null) return;
-    if (viewMode === "classroom" && classroomHeatmap.length === 0) {
-      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${selectedVersionId}/heatmaps/classrooms`)
-        .then(setClassroomHeatmap)
-        .catch((err) => setToast(err instanceof Error ? err.message : "Failed to load classroom heatmap"));
-    } else if (viewMode === "lab" && labHeatmap.length === 0) {
-      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${selectedVersionId}/heatmaps/labs`)
-        .then(setLabHeatmap)
-        .catch((err) => setToast(err instanceof Error ? err.message : "Failed to load lab heatmap"));
-    }
-  }, [viewMode, selectedVersionId, classroomHeatmap.length, labHeatmap.length]);
 
   useEffect(() => {
     setLoading(true);
@@ -121,6 +104,9 @@ export default function TimetablePage() {
   // Exclude external NONE faculty from departmental Faculty selector
   const departmentFaculty = useMemo(() => faculty.filter((f) => !f.is_external && f.active), [faculty]);
 
+  const viewRooms = rooms.filter((r) => r.active && r.room_type === (viewMode === "lab" ? "LAB" : "CLASSROOM"));
+  const activeRoomId = viewRooms.find((r) => r.id === selectedRoomId)?.id ?? viewRooms[0]?.id ?? null;
+
   const filteredSessions = useMemo(() => {
     if (viewMode === "class" && selectedDivisionId !== null) {
       return sessions.filter((s) => s.division_id === selectedDivisionId);
@@ -128,8 +114,21 @@ export default function TimetablePage() {
     if (viewMode === "faculty" && selectedFacultyId !== null) {
       return sessions.filter((s) => s.faculty_id === selectedFacultyId);
     }
+    if (viewMode === "classroom" || viewMode === "lab") {
+      return sessions.filter((s) => s.room_id === activeRoomId);
+    }
     return sessions;
-  }, [sessions, viewMode, selectedDivisionId, selectedFacultyId]);
+  }, [sessions, viewMode, selectedDivisionId, selectedFacultyId, activeRoomId]);
+
+  // Utilisation counts distinct occupied periods P1–P6 across the week.
+  const teachingSlots = (settings?.days.length ?? 0) * 6;
+  const usedSlots = new Set(
+    filteredSessions.flatMap((s) =>
+      Array.from({ length: s.duration_periods }, (_, i) => s.start_period + i)
+        .filter((p) => p <= 6)
+        .map((p) => `${s.day_of_week}-${p}`)
+    )
+  ).size;
 
   const handleSaveSession = async (
     sessionId: number,
@@ -273,6 +272,15 @@ export default function TimetablePage() {
         )}
       </div>
 
+      {(viewMode === "classroom" || viewMode === "lab") && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <select aria-label="Select room" value={activeRoomId ?? ""} onChange={(e) => setSelectedRoomId(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5">
+            {viewRooms.map((r) => (<option key={r.id} value={r.id}>{r.code}</option>))}
+          </select>
+          <span className="text-slate-600">{usedSlots} of {teachingSlots} periods used ({teachingSlots ? Math.round((usedSlots / teachingSlots) * 100) : 0}%)</span>
+        </div>
+      )}
+
       {toast && (
         <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
           <span>{toast}</span>
@@ -319,22 +327,6 @@ export default function TimetablePage() {
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
           No timetable version exists yet. Go to <strong>Generate</strong> to run automatic scheduling or start a blank timetable.
         </div>
-      ) : viewMode === "classroom" ? (
-        <UtilizationHeatmap
-          title="Classroom Utilization Heatmap"
-          subtitle="Tracks classroom occupancy for both lectures and classroom-hosted practicals."
-          items={classroomHeatmap}
-          days={settings.days}
-          targetPct={settings.lab_target_utilization_pct}
-        />
-      ) : viewMode === "lab" ? (
-        <UtilizationHeatmap
-          title="Laboratory Utilization Heatmap"
-          subtitle="Tracks dedicated laboratory utilization independently from classrooms."
-          items={labHeatmap}
-          days={settings.days}
-          targetPct={settings.lab_target_utilization_pct}
-        />
       ) : (
         <TimetableGrid
           days={settings.days}

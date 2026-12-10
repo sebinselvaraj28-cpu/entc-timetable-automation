@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TimetableGrid } from "@/components/timetable/TimetableGrid";
-import { UtilizationHeatmap } from "@/components/heatmaps/UtilizationHeatmap";
 import ExportPage from "@/app/export/page";
 import GeneratePage from "@/app/generate/page";
 import type { ScheduledSessionItem } from "@/types/timetable";
@@ -89,33 +88,6 @@ describe("V2 Frontend Components & Pages", () => {
     expect(screen.getByText("45m")).toBeInTheDocument();
     fireEvent.click(screen.getByText("S&S"));
     expect(onSelect).toHaveBeenCalledTimes(1);
-  });
-
-  it("renders isolated UtilizationHeatmap for classrooms or labs", () => {
-    render(
-      <UtilizationHeatmap
-        title="Laboratory Utilization Heatmap"
-        subtitle="Dedicated lab view"
-        days={["Monday"]}
-        items={[
-          {
-            room_id: 3,
-            room_code: "202",
-            room_name: "Lab 202",
-            room_type: "LAB",
-            occupied_slots: 2,
-            total_slots: 6,
-            utilization_pct: 33.3,
-            cells: [
-              { day_of_week: 0, period_no: 1, occupied: true, division_name: "SE-A", subject_short_name: "AC", session_type: "PRACTICAL", faculty_code: "KDP", batch_name: "A1" },
-            ],
-          },
-        ]}
-      />
-    );
-    expect(screen.getByText("Laboratory Utilization Heatmap")).toBeInTheDocument();
-    expect(screen.getByText("33.3% (2/6)")).toBeInTheDocument();
-    expect(screen.getByText("SE-A")).toBeInTheDocument();
   });
 
   it("toggles footer checkboxes and triggers separated Excel downloads on /export", async () => {

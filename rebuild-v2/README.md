@@ -26,7 +26,7 @@ rebuild-v2/
 ├── frontend/
 │   └── src/
 │       ├── app/                 # Modular App Router: /, /setup, /generate, /export, /settings
-│       ├── components/          # AppShell, AuthGate, TimetableGrid, SessionEditModal, UtilizationHeatmap
+│       ├── components/          # AppShell, AuthGate, TimetableGrid, SessionEditModal
 │       ├── lib/                 # Centralized API client + Auth context
 │       ├── types/               # TypeScript domain models
 │       └── __tests__/           # Vitest + React Testing Library UI tests

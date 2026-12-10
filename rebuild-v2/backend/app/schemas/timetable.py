@@ -1,4 +1,4 @@
-"""Timetable generation, editing, lifecycle, and heatmap schemas."""
+"""Timetable generation, editing, lifecycle schemas."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -110,23 +110,3 @@ class ValidationSummaryOut(BaseModel):
     is_valid: bool
 
 
-class UtilizationCellOut(BaseModel):
-    day_of_week: int
-    period_no: int
-    occupied: bool
-    division_name: str = ""
-    subject_short_name: str = ""
-    session_type: str = ""
-    faculty_code: str = ""
-    batch_name: str = ""
-
-
-class RoomHeatmapItemOut(BaseModel):
-    room_id: int
-    room_code: str
-    room_name: str
-    room_type: str
-    occupied_slots: int
-    total_slots: int
-    utilization_pct: float
-    cells: list[UtilizationCellOut]

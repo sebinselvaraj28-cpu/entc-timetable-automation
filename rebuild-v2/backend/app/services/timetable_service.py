@@ -1,4 +1,4 @@
-"""Timetable service: DB <-> Engine adapter, version lifecycle, editing, and heatmaps."""
+"""Timetable service: DB <-> Engine adapter, version lifecycle, editing."""
 from __future__ import annotations
 
 import json
@@ -19,7 +19,7 @@ from app.engine.contracts import (
     EngineSessionSnapshot,
 )
 from app.engine.solver import solve_timetable
-from app.engine.validator import compute_room_heatmap, validate_sessions
+from app.engine.validator import validate_sessions
 from app.models.academic import (
     AcademicLoad,
     BatchGroup,
@@ -382,12 +382,6 @@ def split_practical_session(db: Session, version_id: int, session_id: int) -> li
     return [sess, part2]
 
 
-def get_version_heatmaps(db: Session, version: ScheduleVersion) -> tuple[list[dict], list[dict]]:
-    eng_divs, eng_rooms, _, _, batch_names, _, _, _ = _build_engine_context(db, version.term_id)
-    snaps = _sessions_to_snapshots(db, version.id)
-    classroom_heatmap = compute_room_heatmap(snaps, eng_rooms, eng_divs, "CLASSROOM", batch_names)
-    lab_heatmap = compute_room_heatmap(snaps, eng_rooms, eng_divs, "LAB", batch_names)
-    return classroom_heatmap, lab_heatmap
 
 
 def get_version_validation(db: Session, version: ScheduleVersion) -> tuple[list, list]:

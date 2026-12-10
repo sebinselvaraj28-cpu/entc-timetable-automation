@@ -195,7 +195,7 @@ def test_blank_manual_builder_and_lock_protection(client: TestClient):
     assert parts[0]["split_group_id"] == parts[1]["split_group_id"]
 
 
-def test_auto_generation_heatmaps_and_lifecycle(client: TestClient):
+def test_auto_generation_and_lifecycle(client: TestClient):
     headers = _login_headers(client)
     terms = client.get("/api/v1/setup/terms", headers=headers).json()
     term_id = terms[0]["id"]
@@ -217,13 +217,7 @@ def test_auto_generation_heatmaps_and_lifecycle(client: TestClient):
     assert val_res.json()["is_valid"] is True
     assert val_res.json()["hard_conflicts"] == []
 
-    # Separate classroom and lab heatmaps
-    cls_hm = client.get(f"/api/v1/timetable/versions/{ver_id}/heatmaps/classrooms", headers=headers).json()
-    lab_hm = client.get(f"/api/v1/timetable/versions/{ver_id}/heatmaps/labs", headers=headers).json()
-    assert len(cls_hm) == 5
-    assert all(r["room_type"] == "CLASSROOM" for r in cls_hm)
-    assert len(lab_hm) == 7
-    assert all(r["room_type"] == "LAB" for r in lab_hm)
+
 
     # Publish requires explicit confirmation
     pub_no_confirm = client.patch(

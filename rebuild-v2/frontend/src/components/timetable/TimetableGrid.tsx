@@ -35,6 +35,8 @@ export function TimetableGrid({
     if (brk) columns.push({ kind: "break", brk });
   }
 
+  const tint = (name: string) => `hsl(${[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 70% 93%)`;
+
   const getSessionsAt = (dayIdx: number, periodNo: number) =>
     sessions.filter(
       (s) =>
@@ -82,14 +84,14 @@ export function TimetableGrid({
               <td className="bg-slate-50/50 px-3 py-3 font-semibold text-slate-800">{dayName}</td>
               {columns.map((col, colIdx) => {
                 if (col.kind === "break") {
-                  return (
-                    <td
-                      key={`brk-cell-${dayIdx}-${colIdx}`}
-                      className="border-x border-amber-200/80 bg-amber-50/40 px-1 py-2 text-center text-[10px] font-medium text-amber-700"
-                    >
-                      Break
+                  // One vertical block per break, spanning every day.
+                  return dayIdx === 0 ? (
+                    <td key={`brk-cell-${colIdx}`} rowSpan={days.length} className="border-x border-amber-300 bg-amber-100 text-center align-middle">
+                      <span className="inline-block rotate-180 whitespace-nowrap text-xs font-semibold tracking-wide text-amber-900 [writing-mode:vertical-rl]">
+                        {col.brk.label.charAt(0) + col.brk.label.slice(1).toLowerCase()}
+                      </span>
                     </td>
-                  );
+                  ) : null;
                 }
 
                 const pNo = col.period.period_no;
@@ -127,9 +129,9 @@ export function TimetableGrid({
                               e.dataTransfer.setData("application/json", JSON.stringify(s));
                             }}
                             onClick={() => onSelectSession(s)}
-                            style={{ borderLeftColor: s.faculty_color || "#1d4ed8" }}
+                            style={{ borderLeftColor: s.faculty_color || "#1d4ed8", backgroundColor: tint(s.subject_short_name || "") }}
                             className={`w-full rounded-lg border border-slate-200 border-l-4 px-2 py-1.5 text-left shadow-2xs transition hover:shadow-xs ${
-                              isPractical ? "bg-indigo-50/60" : "bg-white"
+                              isPractical ? "border-dashed" : ""
                             }`}
                           >
                             <div className="flex items-center justify-between gap-1">
