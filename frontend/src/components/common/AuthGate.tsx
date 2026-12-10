@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Lock } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
 export function AuthGate({ children }: { children: React.ReactNode }) {
@@ -34,21 +33,20 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     };
 
     return (
-      <div className="mx-auto mt-12 max-w-sm rounded-xl border border-slate-200 bg-white p-6 shadow-xs">
-        <div className="mb-4 flex items-center gap-2.5">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
-            <Lock className="h-4 w-4" />
-          </span>
-          <div>
-            <h2 className="text-base font-semibold text-slate-900">Sign In</h2>
-            <p className="text-xs text-slate-500">ENTC Timetable Automation V2</p>
-          </div>
+      <main className="flex min-h-screen items-center justify-center bg-linear-to-b from-blue-950 to-blue-900 px-4 py-8">
+        <div className="w-full max-w-md rounded-2xl border-t-4 border-amber-500 bg-white p-8 shadow-xl">
+        <div className="mb-6 text-center">
+          <img src="/trinity-logo.png" alt="KJEI Trinity Academy of Engineering logo" width={350} height={522} className="mx-auto mb-4 h-28 w-auto" />
+          <p className="font-serif text-lg font-bold text-blue-950">KJEI&apos;s Trinity Academy of Engineering, Pune</p>
+          <p className="mt-1 text-sm text-slate-600">Department of Electronics and Telecommunication Engineering</p>
+          <h1 className="mt-4 text-xl font-semibold text-slate-900">ENTC Timetable Automation</h1>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Username</label>
+            <label htmlFor="username" className="mb-1 block text-xs font-medium text-slate-700">Username</label>
             <input
+              id="username" autoComplete="username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -57,8 +55,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-700">Password</label>
+            <label htmlFor="password" className="mb-1 block text-xs font-medium text-slate-700">Password</label>
             <input
+              id="password" autoComplete="current-password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -75,7 +74,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             {submitting ? "Signing in..." : "Sign In"}
           </button>
         </form>
-      </div>
+        </div>
+      </main>
     );
   }
 

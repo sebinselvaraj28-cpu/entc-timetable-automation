@@ -60,7 +60,7 @@ copy .env.example .env
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
-Local development admin login (when `ENVIRONMENT=development` and `INITIAL_ADMIN_PASSWORD` is unset): username `admin`, password `EntcAdmin@2026` (override via `INITIAL_ADMIN_PASSWORD`).
+Admin login: username `admin`. Set `INITIAL_ADMIN_PASSWORD` before the first start; no account is created without it. An account already created with the old default keeps that password until changed.
 
 ### 2. Frontend (Next.js 15 App Router)
 ```bash

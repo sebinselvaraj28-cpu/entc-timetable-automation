@@ -18,6 +18,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
 
+  // Signed-out visitors get the sign-in screen alone, with no application chrome.
+  if (!user) return <AuthGate>{null}</AuthGate>;
+
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
