@@ -45,8 +45,6 @@ def seed_initial_data(db: Session) -> dict[str, str]:
     # 1. Admin user
     if db.query(User).count() == 0:
         initial_pw = os.getenv("INITIAL_ADMIN_PASSWORD", "").strip()
-        if not initial_pw and settings.ENVIRONMENT != "production":
-            initial_pw = "EntcAdmin@2026"
         if initial_pw:
             db.add(
                 User(
