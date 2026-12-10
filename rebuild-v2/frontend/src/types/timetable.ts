@@ -122,6 +122,7 @@ export interface TimetableVersionSummary {
   id: number;
   name: string;
   status: VersionStatus;
+  is_blank: boolean;
   created_at: string;
   published_at: string | null;
   session_count: number;
