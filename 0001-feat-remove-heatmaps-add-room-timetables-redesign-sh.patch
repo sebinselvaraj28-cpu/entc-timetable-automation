@@ -1,0 +1,743 @@
+From 0c66e314f8f27c3a9d85973afa0b6ba0d136c298 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 10 Dec 2026 17:29:04 +0000
+Subject: [PATCH 1/2] feat: remove heatmaps, add room timetables, redesign
+ shell and grid
+
+---
+ rebuild-v2/README.md                          |   2 +-
+ .../backend/app/api/routes/timetable.py       |  27 +---
+ rebuild-v2/backend/app/engine/validator.py    |  72 ----------
+ rebuild-v2/backend/app/schemas/timetable.py   |  22 +---
+ .../backend/app/services/timetable_service.py |  10 +-
+ rebuild-v2/backend/tests/test_v2_backend.py   |  10 +-
+ .../frontend/src/__tests__/frontend.test.tsx  |  28 ----
+ rebuild-v2/frontend/src/app/globals.css       |  11 ++
+ rebuild-v2/frontend/src/app/page.tsx          |  62 ++++-----
+ .../heatmaps/UtilizationHeatmap.tsx           | 123 ------------------
+ .../src/components/layout/AppShell.tsx        |  75 ++++-------
+ .../components/timetable/TimetableGrid.tsx    |  20 +--
+ rebuild-v2/scripts/benchmark_v2.py            |   4 +-
+ 13 files changed, 85 insertions(+), 381 deletions(-)
+ delete mode 100644 rebuild-v2/frontend/src/components/heatmaps/UtilizationHeatmap.tsx
+
+diff --git a/rebuild-v2/README.md b/rebuild-v2/README.md
+index e158a3c..c6c0edf 100644
+--- a/rebuild-v2/README.md
++++ b/rebuild-v2/README.md
+@@ -26,7 +26,7 @@ rebuild-v2/
+ ├── frontend/
+ │   └── src/
+ │       ├── app/                 # Modular App Router: /, /setup, /generate, /export, /settings
+-│       ├── components/          # AppShell, AuthGate, TimetableGrid, SessionEditModal, UtilizationHeatmap
++│       ├── components/          # AppShell, AuthGate, TimetableGrid, SessionEditModal
+ │       ├── lib/                 # Centralized API client + Auth context
+ │       ├── types/               # TypeScript domain models
+ │       └── __tests__/           # Vitest + React Testing Library UI tests
+diff --git a/rebuild-v2/backend/app/api/routes/timetable.py b/rebuild-v2/backend/app/api/routes/timetable.py
+index 21accf2..fcca843 100644
+--- a/rebuild-v2/backend/app/api/routes/timetable.py
++++ b/rebuild-v2/backend/app/api/routes/timetable.py
+@@ -1,4 +1,4 @@
+-"""Timetable routes: versions, generation, blank builder, session CRUD, validation, and heatmaps."""
++"""Timetable routes: versions, generation, blank builder, session CRUD, validation."""
+ from __future__ import annotations
+ 
+ from fastapi import APIRouter, Depends, HTTPException, status
+@@ -10,7 +10,6 @@ from app.models.schedule import ScheduledSession, ScheduleVersion
+ from app.models.system import AuditLog, User
+ from app.schemas.timetable import (
+     ConflictItemOut,
+-    RoomHeatmapItemOut,
+     SessionCreateRequest,
+     SessionOut,
+     SessionUpdateRequest,
+@@ -22,7 +21,6 @@ from app.schemas.timetable import (
+ )
+ from app.services.timetable_service import (
+     generate_draft_version,
+-    get_version_heatmaps,
+     get_version_session_counts,
+     get_version_validation,
+     restore_archived_version,
+@@ -299,27 +297,4 @@ def validate_version(
+     )
+ 
+ 
+-@router.get("/versions/{version_id}/heatmaps/classrooms", response_model=list[RoomHeatmapItemOut])
+-def get_classroom_heatmap(
+-    version_id: int,
+-    _: User = Depends(get_current_user),
+-    db: Session = Depends(get_db),
+-) -> list[RoomHeatmapItemOut]:
+-    version = db.query(ScheduleVersion).filter(ScheduleVersion.id == version_id).first()
+-    if not version:
+-        raise HTTPException(status_code=404, detail="Version not found")
+-    classroom_heatmap, _ = get_version_heatmaps(db, version)
+-    return [RoomHeatmapItemOut(**item) for item in classroom_heatmap]
+-
+ 
+-@router.get("/versions/{version_id}/heatmaps/labs", response_model=list[RoomHeatmapItemOut])
+-def get_lab_heatmap(
+-    version_id: int,
+-    _: User = Depends(get_current_user),
+-    db: Session = Depends(get_db),
+-) -> list[RoomHeatmapItemOut]:
+-    version = db.query(ScheduleVersion).filter(ScheduleVersion.id == version_id).first()
+-    if not version:
+-        raise HTTPException(status_code=404, detail="Version not found")
+-    _, lab_heatmap = get_version_heatmaps(db, version)
+-    return [RoomHeatmapItemOut(**item) for item in lab_heatmap]
+diff --git a/rebuild-v2/backend/app/engine/validator.py b/rebuild-v2/backend/app/engine/validator.py
+index 207b1aa..1589c03 100644
+--- a/rebuild-v2/backend/app/engine/validator.py
++++ b/rebuild-v2/backend/app/engine/validator.py
+@@ -141,75 +141,3 @@ def validate_sessions(
+ 
+     return hard, soft
+ 
+-
+-def compute_room_heatmap(
+-    sessions: list[EngineSessionSnapshot],
+-    rooms: list[EngineRoom],
+-    divisions: list[EngineDivision],
+-    target_room_type: str,  # "CLASSROOM" or "LAB"
+-    batch_names: dict[int, str],
+-    days_count: int = 5,
+-    periods_per_day: int = 6,
+-) -> list[dict]:
+-    """Compute strictly isolated utilization heatmap for either CLASSROOM or LAB rooms."""
+-    div_name_map = {d.id: d.name for d in divisions}
+-    filtered_rooms = [r for r in rooms if r.active and r.room_type == target_room_type]
+-
+-    occ_map: dict[tuple[int, int, int], EngineSessionSnapshot] = {}
+-    for s in sessions:
+-        if s.room_id is None:
+-            continue
+-        for off in range(s.duration_periods):
+-            p = s.start_period + off
+-            if 1 <= p <= periods_per_day and 0 <= s.day_of_week < days_count:
+-                occ_map[(s.room_id, s.day_of_week, p)] = s
+-
+-    total_slots = days_count * periods_per_day
+-    results: list[dict] = []
+-    for room in filtered_rooms:
+-        cells: list[dict] = []
+-        occupied_count = 0
+-        for d in range(days_count):
+-            for p in range(1, periods_per_day + 1):
+-                sess = occ_map.get((room.id, d, p))
+-                if sess:
+-                    occupied_count += 1
+-                    cells.append(
+-                        {
+-                            "day_of_week": d,
+-                            "period_no": p,
+-                            "occupied": True,
+-                            "division_name": div_name_map.get(sess.division_id, ""),
+-                            "subject_short_name": sess.custom_label or sess.subject_short_name,
+-                            "session_type": sess.session_type,
+-                            "faculty_code": sess.faculty_code,
+-                            "batch_name": batch_names.get(sess.practical_group_id, "") if sess.practical_group_id else "",
+-                        }
+-                    )
+-                else:
+-                    cells.append(
+-                        {
+-                            "day_of_week": d,
+-                            "period_no": p,
+-                            "occupied": False,
+-                            "division_name": "",
+-                            "subject_short_name": "",
+-                            "session_type": "",
+-                            "faculty_code": "",
+-                            "batch_name": "",
+-                        }
+-                    )
+-        pct = round((occupied_count / total_slots) * 100, 1) if total_slots > 0 else 0.0
+-        results.append(
+-            {
+-                "room_id": room.id,
+-                "room_code": room.code,
+-                "room_name": room.name,
+-                "room_type": room.room_type,
+-                "occupied_slots": occupied_count,
+-                "total_slots": total_slots,
+-                "utilization_pct": pct,
+-                "cells": cells,
+-            }
+-        )
+-    return results
+diff --git a/rebuild-v2/backend/app/schemas/timetable.py b/rebuild-v2/backend/app/schemas/timetable.py
+index 59935dc..834befc 100644
+--- a/rebuild-v2/backend/app/schemas/timetable.py
++++ b/rebuild-v2/backend/app/schemas/timetable.py
+@@ -1,4 +1,4 @@
+-"""Timetable generation, editing, lifecycle, and heatmap schemas."""
++"""Timetable generation, editing, lifecycle schemas."""
+ from __future__ import annotations
+ 
+ from datetime import datetime
+@@ -110,23 +110,3 @@ class ValidationSummaryOut(BaseModel):
+     is_valid: bool
+ 
+ 
+-class UtilizationCellOut(BaseModel):
+-    day_of_week: int
+-    period_no: int
+-    occupied: bool
+-    division_name: str = ""
+-    subject_short_name: str = ""
+-    session_type: str = ""
+-    faculty_code: str = ""
+-    batch_name: str = ""
+-
+-
+-class RoomHeatmapItemOut(BaseModel):
+-    room_id: int
+-    room_code: str
+-    room_name: str
+-    room_type: str
+-    occupied_slots: int
+-    total_slots: int
+-    utilization_pct: float
+-    cells: list[UtilizationCellOut]
+diff --git a/rebuild-v2/backend/app/services/timetable_service.py b/rebuild-v2/backend/app/services/timetable_service.py
+index 0032b8c..5713074 100644
+--- a/rebuild-v2/backend/app/services/timetable_service.py
++++ b/rebuild-v2/backend/app/services/timetable_service.py
+@@ -1,4 +1,4 @@
+-"""Timetable service: DB <-> Engine adapter, version lifecycle, editing, and heatmaps."""
++"""Timetable service: DB <-> Engine adapter, version lifecycle, editing."""
+ from __future__ import annotations
+ 
+ import json
+@@ -19,7 +19,7 @@ from app.engine.contracts import (
+     EngineSessionSnapshot,
+ )
+ from app.engine.solver import solve_timetable
+-from app.engine.validator import compute_room_heatmap, validate_sessions
++from app.engine.validator import validate_sessions
+ from app.models.academic import (
+     AcademicLoad,
+     BatchGroup,
+@@ -382,12 +382,6 @@ def split_practical_session(db: Session, version_id: int, session_id: int) -> li
+     return [sess, part2]
+ 
+ 
+-def get_version_heatmaps(db: Session, version: ScheduleVersion) -> tuple[list[dict], list[dict]]:
+-    eng_divs, eng_rooms, _, _, batch_names, _, _, _ = _build_engine_context(db, version.term_id)
+-    snaps = _sessions_to_snapshots(db, version.id)
+-    classroom_heatmap = compute_room_heatmap(snaps, eng_rooms, eng_divs, "CLASSROOM", batch_names)
+-    lab_heatmap = compute_room_heatmap(snaps, eng_rooms, eng_divs, "LAB", batch_names)
+-    return classroom_heatmap, lab_heatmap
+ 
+ 
+ def get_version_validation(db: Session, version: ScheduleVersion) -> tuple[list, list]:
+diff --git a/rebuild-v2/backend/tests/test_v2_backend.py b/rebuild-v2/backend/tests/test_v2_backend.py
+index 5ce112b..cb4b44c 100644
+--- a/rebuild-v2/backend/tests/test_v2_backend.py
++++ b/rebuild-v2/backend/tests/test_v2_backend.py
+@@ -195,7 +195,7 @@ def test_blank_manual_builder_and_lock_protection(client: TestClient):
+     assert parts[0]["split_group_id"] == parts[1]["split_group_id"]
+ 
+ 
+-def test_auto_generation_heatmaps_and_lifecycle(client: TestClient):
++def test_auto_generation_and_lifecycle(client: TestClient):
+     headers = _login_headers(client)
+     terms = client.get("/api/v1/setup/terms", headers=headers).json()
+     term_id = terms[0]["id"]
+@@ -217,13 +217,7 @@ def test_auto_generation_heatmaps_and_lifecycle(client: TestClient):
+     assert val_res.json()["is_valid"] is True
+     assert val_res.json()["hard_conflicts"] == []
+ 
+-    # Separate classroom and lab heatmaps
+-    cls_hm = client.get(f"/api/v1/timetable/versions/{ver_id}/heatmaps/classrooms", headers=headers).json()
+-    lab_hm = client.get(f"/api/v1/timetable/versions/{ver_id}/heatmaps/labs", headers=headers).json()
+-    assert len(cls_hm) == 5
+-    assert all(r["room_type"] == "CLASSROOM" for r in cls_hm)
+-    assert len(lab_hm) == 7
+-    assert all(r["room_type"] == "LAB" for r in lab_hm)
++
+ 
+     # Publish requires explicit confirmation
+     pub_no_confirm = client.patch(
+diff --git a/rebuild-v2/frontend/src/__tests__/frontend.test.tsx b/rebuild-v2/frontend/src/__tests__/frontend.test.tsx
+index 9ed983a..ee4ce97 100644
+--- a/rebuild-v2/frontend/src/__tests__/frontend.test.tsx
++++ b/rebuild-v2/frontend/src/__tests__/frontend.test.tsx
+@@ -2,7 +2,6 @@ import "@testing-library/jest-dom/vitest";
+ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+ import { TimetableGrid } from "@/components/timetable/TimetableGrid";
+-import { UtilizationHeatmap } from "@/components/heatmaps/UtilizationHeatmap";
+ import ExportPage from "@/app/export/page";
+ import GeneratePage from "@/app/generate/page";
+ import type { ScheduledSessionItem } from "@/types/timetable";
+@@ -91,33 +90,6 @@ describe("V2 Frontend Components & Pages", () => {
+     expect(onSelect).toHaveBeenCalledTimes(1);
+   });
+ 
+-  it("renders isolated UtilizationHeatmap for classrooms or labs", () => {
+-    render(
+-      <UtilizationHeatmap
+-        title="Laboratory Utilization Heatmap"
+-        subtitle="Dedicated lab view"
+-        days={["Monday"]}
+-        items={[
+-          {
+-            room_id: 3,
+-            room_code: "202",
+-            room_name: "Lab 202",
+-            room_type: "LAB",
+-            occupied_slots: 2,
+-            total_slots: 6,
+-            utilization_pct: 33.3,
+-            cells: [
+-              { day_of_week: 0, period_no: 1, occupied: true, division_name: "SE-A", subject_short_name: "AC", session_type: "PRACTICAL", faculty_code: "KDP", batch_name: "A1" },
+-            ],
+-          },
+-        ]}
+-      />
+-    );
+-    expect(screen.getByText("Laboratory Utilization Heatmap")).toBeInTheDocument();
+-    expect(screen.getByText("33.3% (2/6)")).toBeInTheDocument();
+-    expect(screen.getByText("SE-A")).toBeInTheDocument();
+-  });
+-
+   it("toggles footer checkboxes and triggers separated Excel downloads on /export", async () => {
+     render(<ExportPage />);
+     await waitFor(() => expect(screen.getByText("Export Centre")).toBeInTheDocument());
+diff --git a/rebuild-v2/frontend/src/app/globals.css b/rebuild-v2/frontend/src/app/globals.css
+index b6a26ca..f6734f7 100644
+--- a/rebuild-v2/frontend/src/app/globals.css
++++ b/rebuild-v2/frontend/src/app/globals.css
+@@ -15,3 +15,14 @@ body {
+   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+   -webkit-font-smoothing: antialiased;
+ }
++
++@theme {
++  --color-blue-50: #eef2fb;
++  --color-blue-700: #1e3a8a;
++  --color-blue-800: #172e6e;
++  --color-blue-950: #101c46;
++}
++
++h1, h2 { font-family: Cambria, Georgia, serif; color: #101c46; }
++input, select, textarea { background: #fff; }
++:focus-visible { outline: 2px solid #d97706; outline-offset: 2px; }
+diff --git a/rebuild-v2/frontend/src/app/page.tsx b/rebuild-v2/frontend/src/app/page.tsx
+index 8268c81..cfb1908 100644
+--- a/rebuild-v2/frontend/src/app/page.tsx
++++ b/rebuild-v2/frontend/src/app/page.tsx
+@@ -5,7 +5,6 @@ import { AlertTriangle, CheckCircle2, RefreshCw } from "lucide-react";
+ import { apiRequest } from "@/lib/api";
+ import { TimetableGrid } from "@/components/timetable/TimetableGrid";
+ import { SessionEditModal } from "@/components/modals/SessionEditModal";
+-import { UtilizationHeatmap, type RoomHeatmapItem } from "@/components/heatmaps/UtilizationHeatmap";
+ import type {
+   BreakBandConfig,
+   DivisionSummary,
+@@ -42,8 +41,7 @@ export default function TimetablePage() {
+   const [rooms, setRooms] = useState<RoomSummary[]>([]);
+   const [sessions, setSessions] = useState<ScheduledSessionItem[]>([]);
+   const [validation, setValidation] = useState<ValidationData | null>(null);
+-  const [classroomHeatmap, setClassroomHeatmap] = useState<RoomHeatmapItem[]>([]);
+-  const [labHeatmap, setLabHeatmap] = useState<RoomHeatmapItem[]>([]);
++  const [selectedRoomId, setSelectedRoomId] = useState<number | null>(null);
+   const [settings, setSettings] = useState<SettingsData>({
+     days: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+     periods: [],
+@@ -83,23 +81,8 @@ export default function TimetablePage() {
+     ]);
+     setSessions(sess);
+     setValidation(val);
+-    setClassroomHeatmap([]);
+-    setLabHeatmap([]);
+   }, []);
+ 
+-  useEffect(() => {
+-    if (selectedVersionId === null) return;
+-    if (viewMode === "classroom" && classroomHeatmap.length === 0) {
+-      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${selectedVersionId}/heatmaps/classrooms`)
+-        .then(setClassroomHeatmap)
+-        .catch((err) => setToast(err instanceof Error ? err.message : "Failed to load classroom heatmap"));
+-    } else if (viewMode === "lab" && labHeatmap.length === 0) {
+-      apiRequest<RoomHeatmapItem[]>(`/timetable/versions/${selectedVersionId}/heatmaps/labs`)
+-        .then(setLabHeatmap)
+-        .catch((err) => setToast(err instanceof Error ? err.message : "Failed to load lab heatmap"));
+-    }
+-  }, [viewMode, selectedVersionId, classroomHeatmap.length, labHeatmap.length]);
+-
+   useEffect(() => {
+     setLoading(true);
+     loadMetadata()
+@@ -121,6 +104,9 @@ export default function TimetablePage() {
+   // Exclude external NONE faculty from departmental Faculty selector
+   const departmentFaculty = useMemo(() => faculty.filter((f) => !f.is_external && f.active), [faculty]);
+ 
++  const viewRooms = rooms.filter((r) => r.active && r.room_type === (viewMode === "lab" ? "LAB" : "CLASSROOM"));
++  const activeRoomId = viewRooms.find((r) => r.id === selectedRoomId)?.id ?? viewRooms[0]?.id ?? null;
++
+   const filteredSessions = useMemo(() => {
+     if (viewMode === "class" && selectedDivisionId !== null) {
+       return sessions.filter((s) => s.division_id === selectedDivisionId);
+@@ -128,8 +114,21 @@ export default function TimetablePage() {
+     if (viewMode === "faculty" && selectedFacultyId !== null) {
+       return sessions.filter((s) => s.faculty_id === selectedFacultyId);
+     }
++    if (viewMode === "classroom" || viewMode === "lab") {
++      return sessions.filter((s) => s.room_id === activeRoomId);
++    }
+     return sessions;
+-  }, [sessions, viewMode, selectedDivisionId, selectedFacultyId]);
++  }, [sessions, viewMode, selectedDivisionId, selectedFacultyId, activeRoomId]);
++
++  // Utilisation counts distinct occupied periods P1–P6 across the week.
++  const teachingSlots = (settings?.days.length ?? 0) * 6;
++  const usedSlots = new Set(
++    filteredSessions.flatMap((s) =>
++      Array.from({ length: s.duration_periods }, (_, i) => s.start_period + i)
++        .filter((p) => p <= 6)
++        .map((p) => `${s.day_of_week}-${p}`)
++    )
++  ).size;
+ 
+   const handleSaveSession = async (
+     sessionId: number,
+@@ -273,6 +272,15 @@ export default function TimetablePage() {
+         )}
+       </div>
+ 
++      {(viewMode === "classroom" || viewMode === "lab") && (
++        <div className="flex flex-wrap items-center gap-3 text-sm">
++          <select aria-label="Select room" value={activeRoomId ?? ""} onChange={(e) => setSelectedRoomId(Number(e.target.value))} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5">
++            {viewRooms.map((r) => (<option key={r.id} value={r.id}>{r.code}</option>))}
++          </select>
++          <span className="text-slate-600">{usedSlots} of {teachingSlots} periods used ({teachingSlots ? Math.round((usedSlots / teachingSlots) * 100) : 0}%)</span>
++        </div>
++      )}
++
+       {toast && (
+         <div className="flex items-center justify-between rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800">
+           <span>{toast}</span>
+@@ -319,22 +327,6 @@ export default function TimetablePage() {
+         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
+           No timetable version exists yet. Go to <strong>Generate</strong> to run automatic scheduling or start a blank timetable.
+         </div>
+-      ) : viewMode === "classroom" ? (
+-        <UtilizationHeatmap
+-          title="Classroom Utilization Heatmap"
+-          subtitle="Tracks classroom occupancy for both lectures and classroom-hosted practicals."
+-          items={classroomHeatmap}
+-          days={settings.days}
+-          targetPct={settings.lab_target_utilization_pct}
+-        />
+-      ) : viewMode === "lab" ? (
+-        <UtilizationHeatmap
+-          title="Laboratory Utilization Heatmap"
+-          subtitle="Tracks dedicated laboratory utilization independently from classrooms."
+-          items={labHeatmap}
+-          days={settings.days}
+-          targetPct={settings.lab_target_utilization_pct}
+-        />
+       ) : (
+         <TimetableGrid
+           days={settings.days}
+diff --git a/rebuild-v2/frontend/src/components/heatmaps/UtilizationHeatmap.tsx b/rebuild-v2/frontend/src/components/heatmaps/UtilizationHeatmap.tsx
+deleted file mode 100644
+index 866ae4b..0000000
+--- a/rebuild-v2/frontend/src/components/heatmaps/UtilizationHeatmap.tsx
++++ /dev/null
+@@ -1,123 +0,0 @@
+-"use client";
+-
+-interface HeatmapCell {
+-  day_of_week: number;
+-  period_no: number;
+-  occupied: boolean;
+-  division_name: string;
+-  subject_short_name: string;
+-  session_type: string;
+-  faculty_code: string;
+-  batch_name: string;
+-}
+-
+-export interface RoomHeatmapItem {
+-  room_id: number;
+-  room_code: string;
+-  room_name: string;
+-  room_type: string;
+-  occupied_slots: number;
+-  total_slots: number;
+-  utilization_pct: number;
+-  cells: HeatmapCell[];
+-}
+-
+-interface UtilizationHeatmapProps {
+-  title: string;
+-  subtitle: string;
+-  items: RoomHeatmapItem[];
+-  days: string[];
+-  targetPct?: number;
+-}
+-
+-export function UtilizationHeatmap({ title, subtitle, items, days, targetPct = 50 }: UtilizationHeatmapProps) {
+-  const periods = [1, 2, 3, 4, 5, 6];
+-
+-  return (
+-    <div className="space-y-4">
+-      <div>
+-        <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+-        <p className="text-xs text-slate-500">{subtitle}</p>
+-      </div>
+-
+-      <div className="grid gap-4 md:grid-cols-2">
+-        {items.map((room) => {
+-          const cellMap = new Map<string, HeatmapCell>();
+-          for (const c of room.cells) {
+-            cellMap.set(`${c.day_of_week}-${c.period_no}`, c);
+-          }
+-
+-          return (
+-            <div key={room.room_id} className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+-              <div className="mb-3 flex items-center justify-between">
+-                <div>
+-                  <h3 className="text-sm font-semibold text-slate-900">{room.room_code}</h3>
+-                  <p className="text-xs text-slate-500">{room.room_name}</p>
+-                </div>
+-                <div className="text-right">
+-                  <span
+-                    className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+-                      room.utilization_pct >= targetPct
+-                        ? "bg-emerald-50 text-emerald-700"
+-                        : "bg-slate-100 text-slate-700"
+-                    }`}
+-                  >
+-                    {room.utilization_pct}% ({room.occupied_slots}/{room.total_slots})
+-                  </span>
+-                </div>
+-              </div>
+-
+-              <div className="overflow-x-auto">
+-                <table className="w-full border-collapse text-[11px]">
+-                  <thead>
+-                    <tr className="text-slate-500">
+-                      <th className="py-1 pr-2 text-left font-medium">Day</th>
+-                      {periods.map((p) => (
+-                        <th key={p} className="px-1 py-1 text-center font-medium">
+-                          P{p}
+-                        </th>
+-                      ))}
+-                    </tr>
+-                  </thead>
+-                  <tbody className="divide-y divide-slate-100">
+-                    {days.map((dayName, dIdx) => (
+-                      <tr key={dayName}>
+-                        <td className="py-1 pr-2 font-medium text-slate-700">{dayName.slice(0, 3)}</td>
+-                        {periods.map((pNo) => {
+-                          const cell = cellMap.get(`${dIdx}-${pNo}`);
+-                          const occupied = cell?.occupied ?? false;
+-                          return (
+-                            <td key={pNo} className="p-0.5">
+-                              <div
+-                                title={
+-                                  occupied && cell
+-                                    ? `${cell.division_name} · ${cell.subject_short_name} (${cell.session_type}) · ${cell.faculty_code}${
+-                                        cell.batch_name ? ` · ${cell.batch_name}` : ""
+-                                      }`
+-                                    : "Free"
+-                                }
+-                                className={`flex h-7 items-center justify-center rounded px-1 text-[10px] font-medium ${
+-                                  occupied
+-                                    ? cell?.session_type === "PRACTICAL"
+-                                      ? "bg-indigo-100 text-indigo-800"
+-                                      : "bg-blue-100 text-blue-800"
+-                                    : "bg-slate-50 text-slate-400"
+-                                }`}
+-                              >
+-                                {occupied ? `${cell?.division_name}` : "Free"}
+-                              </div>
+-                            </td>
+-                          );
+-                        })}
+-                      </tr>
+-                    ))}
+-                  </tbody>
+-                </table>
+-              </div>
+-            </div>
+-          );
+-        })}
+-      </div>
+-    </div>
+-  );
+-}
+diff --git a/rebuild-v2/frontend/src/components/layout/AppShell.tsx b/rebuild-v2/frontend/src/components/layout/AppShell.tsx
+index 448d2d6..953428f 100644
+--- a/rebuild-v2/frontend/src/components/layout/AppShell.tsx
++++ b/rebuild-v2/frontend/src/components/layout/AppShell.tsx
+@@ -1,5 +1,6 @@
+ "use client";
+ 
++import { useState } from "react";
+ import Link from "next/link";
+ import { usePathname } from "next/navigation";
+ import { CalendarDays, SlidersHorizontal, Sparkles, FileSpreadsheet, Settings, LogOut } from "lucide-react";
+@@ -17,59 +18,39 @@ const NAV_ITEMS = [
+ function ShellInner({ children }: { children: React.ReactNode }) {
+   const pathname = usePathname();
+   const { user, logout } = useAuth();
++  const [open, setOpen] = useState(true);
+ 
+   // Signed-out visitors get the sign-in screen alone, with no application chrome.
+   if (!user) return <AuthGate>{null}</AuthGate>;
+ 
+   return (
+-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
+-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+-        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
+-          <Link href="/" className="flex items-center gap-2.5 font-semibold tracking-tight text-slate-900">
+-            <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-blue-700 text-xs font-bold text-white">
+-              ET
+-            </span>
+-            <span className="text-sm sm:text-base">ENTC Timetable V2</span>
+-          </Link>
+-
+-          <div className="flex items-center gap-3">
+-            <nav className="flex items-center gap-1" aria-label="Primary navigation">
+-              {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+-                const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+-                return (
+-                  <Link
+-                    key={href}
+-                    href={href}
+-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors ${
+-                      active
+-                        ? "bg-blue-50 text-blue-700"
+-                        : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+-                    }`}
+-                  >
+-                    <Icon className="h-4 w-4" />
+-                    <span className="hidden md:inline">{label}</span>
+-                  </Link>
+-                );
+-              })}
+-            </nav>
+-
+-            {user && (
+-              <button
+-                onClick={logout}
+-                title={`Signed in as ${user.username} (${user.role})`}
+-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100"
+-              >
+-                <LogOut className="h-3.5 w-3.5" />
+-                <span className="hidden sm:inline">{user.username}</span>
+-              </button>
+-            )}
+-          </div>
++    <div className="flex min-h-screen bg-slate-50 text-slate-900">
++      <aside className={`sticky top-0 flex h-screen shrink-0 flex-col bg-blue-950 text-white transition-[width] ${open ? "w-56" : "w-16"}`}>
++        <div className="flex items-center gap-2 p-3">
++          <img src="/trinity-logo.png" alt="Trinity logo" className="h-11 w-auto rounded bg-white p-0.5" />
++          {open && <span className="font-serif text-sm font-bold">ENTC Timetable</span>}
+         </div>
+-      </header>
+-
+-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6">
+-        <AuthGate>{children}</AuthGate>
+-      </main>
++        <nav className="flex-1 space-y-1 px-2" aria-label="Primary navigation">
++          {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
++            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
++            return (
++              <Link key={href} href={href} title={label} aria-label={label} aria-current={active ? "page" : undefined}
++                className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium ${active ? "bg-amber-500 text-blue-950" : "text-blue-100 hover:bg-blue-900"}`}>
++                <Icon className="h-4 w-4 shrink-0" />
++                {open && label}
++              </Link>
++            );
++          })}
++        </nav>
++        <button onClick={() => setOpen(!open)} aria-expanded={open} className="px-4 py-2 text-left text-xs text-blue-200">
++          {open ? "Collapse" : "Open"}
++        </button>
++        <button onClick={logout} aria-label="Sign out" className="flex items-center gap-3 border-t border-blue-900 px-5 py-3 text-sm text-blue-100">
++          <LogOut className="h-4 w-4" />
++          {open && "Sign out"}
++        </button>
++      </aside>
++      <main className="min-w-0 flex-1 px-4 py-6 sm:px-8">{children}</main>
+     </div>
+   );
+ }
+diff --git a/rebuild-v2/frontend/src/components/timetable/TimetableGrid.tsx b/rebuild-v2/frontend/src/components/timetable/TimetableGrid.tsx
+index 9e84566..611cf28 100644
+--- a/rebuild-v2/frontend/src/components/timetable/TimetableGrid.tsx
++++ b/rebuild-v2/frontend/src/components/timetable/TimetableGrid.tsx
+@@ -35,6 +35,8 @@ export function TimetableGrid({
+     if (brk) columns.push({ kind: "break", brk });
+   }
+ 
++  const tint = (name: string) => `hsl(${[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7)} 70% 93%)`;
++
+   const getSessionsAt = (dayIdx: number, periodNo: number) =>
+     sessions.filter(
+       (s) =>
+@@ -82,14 +84,14 @@ export function TimetableGrid({
+               <td className="bg-slate-50/50 px-3 py-3 font-semibold text-slate-800">{dayName}</td>
+               {columns.map((col, colIdx) => {
+                 if (col.kind === "break") {
+-                  return (
+-                    <td
+-                      key={`brk-cell-${dayIdx}-${colIdx}`}
+-                      className="border-x border-amber-200/80 bg-amber-50/40 px-1 py-2 text-center text-[10px] font-medium text-amber-700"
+-                    >
+-                      Break
++                  // One vertical block per break, spanning every day.
++                  return dayIdx === 0 ? (
++                    <td key={`brk-cell-${colIdx}`} rowSpan={days.length} className="border-x border-amber-300 bg-amber-100 text-center align-middle">
++                      <span className="inline-block rotate-180 whitespace-nowrap text-xs font-semibold tracking-wide text-amber-900 [writing-mode:vertical-rl]">
++                        {col.brk.label.charAt(0) + col.brk.label.slice(1).toLowerCase()}
++                      </span>
+                     </td>
+-                  );
++                  ) : null;
+                 }
+ 
+                 const pNo = col.period.period_no;
+@@ -127,9 +129,9 @@ export function TimetableGrid({
+                               e.dataTransfer.setData("application/json", JSON.stringify(s));
+                             }}
+                             onClick={() => onSelectSession(s)}
+-                            style={{ borderLeftColor: s.faculty_color || "#1d4ed8" }}
++                            style={{ borderLeftColor: s.faculty_color || "#1d4ed8", backgroundColor: tint(s.subject_short_name || "") }}
+                             className={`w-full rounded-lg border border-slate-200 border-l-4 px-2 py-1.5 text-left shadow-2xs transition hover:shadow-xs ${
+-                              isPractical ? "bg-indigo-50/60" : "bg-white"
++                              isPractical ? "border-dashed" : ""
+                             }`}
+                           >
+                             <div className="flex items-center justify-between gap-1">
+diff --git a/rebuild-v2/scripts/benchmark_v2.py b/rebuild-v2/scripts/benchmark_v2.py
+index 8ad5a62..0a96a1a 100644
+--- a/rebuild-v2/scripts/benchmark_v2.py
++++ b/rebuild-v2/scripts/benchmark_v2.py
+@@ -1,4 +1,4 @@
+-"""Measure actual V2 API, CP-SAT solver, validation, heatmap, and Excel export latencies."""
++"""Measure actual V2 API, CP-SAT solver, validation, and Excel export latencies."""
+ from __future__ import annotations
+ 
+ import os
+@@ -63,8 +63,6 @@ def main() -> None:
+         endpoints = [
+             f"/api/v1/timetable/versions/{vid}/sessions",
+             f"/api/v1/timetable/versions/{vid}/validate",
+-            f"/api/v1/timetable/versions/{vid}/heatmaps/classrooms",
+-            f"/api/v1/timetable/versions/{vid}/heatmaps/labs",
+             f"/api/v1/export/versions/{vid}/classes?mode=class-consolidated",
+             f"/api/v1/export/versions/{vid}/labs?mode=lab-consolidated",
+             f"/api/v1/export/versions/{vid}/faculty?mode=faculty-consolidated",
+-- 
+2.43.0
+
