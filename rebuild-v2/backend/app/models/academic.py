@@ -47,6 +47,8 @@ class Division(Base):
     name: Mapped[str] = mapped_column(String(30), nullable=False)  # SE-A, SE-B, TE-A, TE-B, BE
     year_level: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     home_room_id: Mapped[int | None] = mapped_column(ForeignKey("rooms.id", ondelete="SET NULL"), nullable=True)
+    student_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    is_combined: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     home_room: Mapped[Room | None] = relationship("Room", foreign_keys=[home_room_id])
     batches: Mapped[list[BatchGroup]] = relationship("BatchGroup", back_populates="division", cascade="all, delete-orphan")
@@ -63,6 +65,9 @@ class BatchGroup(Base):
     division_id: Mapped[int] = mapped_column(ForeignKey("divisions.id", ondelete="CASCADE"), nullable=False)
     name: Mapped[str] = mapped_column(String(40), nullable=False)
     group_type: Mapped[str] = mapped_column(String(24), nullable=False, default="FIXED_BATCH")  # FIXED_BATCH | OPERATIONAL_GROUP
+    subject_id: Mapped[int | None] = mapped_column(ForeignKey("subjects.id", ondelete="SET NULL"), nullable=True)
+    is_provisional: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
 
     division: Mapped[Division] = relationship("Division", back_populates="batches")
 
@@ -82,6 +87,10 @@ class Faculty(Base):
     max_consecutive_hours: Mapped[int | None] = mapped_column(Integer, nullable=True, default=3)
     is_external: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)  # True for NONE
     active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    sr_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    project_seminar_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reported_teaching_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reported_total_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     commitments: Mapped[list[FacultyCommitment]] = relationship(
         "FacultyCommitment", back_populates="faculty", cascade="all, delete-orphan"
@@ -119,6 +128,12 @@ class Subject(Base):
     is_compulsory: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     batch_scheduling_mode: Mapped[str] = mapped_column(String(20), nullable=False, default="COORDINATED")  # COORDINATED | INDEPENDENT
+    year_level: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    category: Mapped[str] = mapped_column(String(24), nullable=False, default="")  # COMPULSORY | SKILL | ELECTIVE | PROJECT | NON_ENTC
+    syllabus_th_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    syllabus_pr_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    syllabus_tut_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
 class AcademicLoad(Base):
@@ -142,10 +157,22 @@ class AcademicLoad(Base):
     is_mandatory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    secondary_faculty_id: Mapped[int | None] = mapped_column(ForeignKey("faculty.id", ondelete="SET NULL"), nullable=True)
+    display_faculty_code: Mapped[str] = mapped_column(String(40), nullable=False, default="")
+    # CONFIRMED | PROVISIONAL | PENDING_VERIFICATION | EXCLUDED
+    attribution_status: Mapped[str] = mapped_column(String(24), nullable=False, default="CONFIRMED")
+    is_provisional: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    priority_tier: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    syllabus_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    syllabus_diff_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    faculty_workload_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    load_row_id: Mapped[int | None] = mapped_column(ForeignKey("load_sheet_rows.id", ondelete="SET NULL"), nullable=True)
+    correction_id: Mapped[int | None] = mapped_column(ForeignKey("data_corrections.id", ondelete="SET NULL"), nullable=True)
 
     division: Mapped[Division] = relationship("Division")
     subject: Mapped[Subject] = relationship("Subject")
-    faculty: Mapped[Faculty | None] = relationship("Faculty")
+    faculty: Mapped[Faculty | None] = relationship("Faculty", foreign_keys=[faculty_id])
+    secondary_faculty: Mapped[Faculty | None] = relationship("Faculty", foreign_keys=[secondary_faculty_id])
     preferred_room: Mapped[Room | None] = relationship("Room")
 
 
